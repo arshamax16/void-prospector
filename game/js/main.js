@@ -21,6 +21,7 @@ let targetSite = null; // currently selected site (target panel)
 let lastFrame = performance.now();
 let surveyTickSound = 0;
 let flareToastAt = 0;
+let refuelToasted = false;
 
 // ---------- input ----------
 window.addEventListener("keydown", (e) => {
@@ -54,7 +55,9 @@ world.renderer.domElement.addEventListener("pointerdown", (e) => {
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, world.camera);
   const groups = state.sector.sites.map((s) => world.siteMeshes.get(s.id)).filter(Boolean);
-  const hits = raycaster.intersectObjects(groups, true);
+  // Ignore label sprites: the giant "TESSELL RELAY" text sprite used to
+  // win the raycast and swallow clicks meant for planets behind it.
+  const hits = raycaster.intersectObjects(groups, true).filter((h) => !h.object.isSprite);
   if (hits.length > 0) {
     const found = pickSiteFromHit(hits[0]);
     if (found) {
@@ -72,6 +75,7 @@ world.renderer.domElement.addEventListener("pointerdown", (e) => {
   }
   ship.autopilot = null;
   ship.autopilotTarget = null;
+  ship.autopilotWaypoint = null;
 });
 
 function pickSiteFromHit(hit) {
@@ -190,6 +194,7 @@ function endGame(won) {
 
 function restartGame() {
   hud.hideEnd();
+  hud.clearLog();
   state.reset();
   ship.pos.set(90, 0, 60);
   ship.vel.set(0, 0, 0);
@@ -280,7 +285,7 @@ function frame(now) {
         }
       } else if (ev.type === "rock-hit") {
         sounds.thud();
-        hud.toast("Asteroid strike! Hull -7");
+        hud.toast("Asteroid strike! Hull -" + (ev.dmg ?? 7));
         ship.vel.multiplyScalar(-0.4);
       } else if (ev.type === "storm") {
         hud.toast("Void storm — fuel draining!", 1500);
@@ -297,9 +302,20 @@ function frame(now) {
     }
     const near = nearestToShip();
     const nearRelay = near && near.site.kind === "relay" && near.dist < 120;
-    if (nearRelay) {
-      state.refuelTick(dt, true);
-      state.repairTick(dt, true);
+    // Refuel ONLY while the player holds R near the Relay: merely flying
+    // past it (or setting course to it) must never cost credits.
+    if (nearRelay && keys["KeyR"]) {
+      const gained = state.refuelTick(dt, true);
+      if (gained > 0 && !refuelToasted) {
+        refuelToasted = true;
+        hud.toast("Refuelling — 1 cr per 6 fuel (hold R)");
+      }
+      if (state.fuel >= state.maxFuel && refuelToasted) {
+        refuelToasted = false;
+        hud.toast("Tanks full");
+      }
+    } else {
+      refuelToasted = false;
     }
 
     // Flare ring visibility.
@@ -309,7 +325,9 @@ function frame(now) {
     // Target panel + radar.
     if (near) {
       if (!targetSite) targetSite = near.site;
-      const d = Math.hypot(targetSite.x - ship.pos.x, targetSite.z - ship.pos.z) - targetSite.size;
+      // Edge distance, never negative: the autopilot stops at standoff,
+      // but a coast-through must never show "-27 SU".
+      const d = Math.max(0, Math.hypot(targetSite.x - ship.pos.x, targetSite.z - ship.pos.z) - targetSite.size);
       hud.updateTarget(
         targetSite, d,
         targetSite.kind !== "relay" && !targetSite.surveyed && !targetSite.scanned && d <= state.scanRange,
@@ -326,6 +344,17 @@ function frame(now) {
 
     if (state.phase === "won") endGame(true);
     else if (state.phase === "lost") endGame(false);
+  }
+
+  // Docked in the outfitter: hull repairs tick here (and only here), with
+  // the live credit count visible in the outfitter panel.
+  if (state.phase === "upgrade") {
+    const nearR = nearestToShip();
+    if (nearR && nearR.site.kind === "relay" && nearR.dist < 120) {
+      state.repairTick(dt, true);
+    }
+    const upEl = document.getElementById("up-credits");
+    if (upEl) upEl.textContent = "Credits on hand: " + Math.floor(state.credits) + " cr.";
   }
 
   const lookTarget = targetSite && ship.autopilot ? targetSite : null;

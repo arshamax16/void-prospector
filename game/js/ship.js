@@ -140,9 +140,26 @@ export class Ship {
     return fuelBurn;
   }
 
+  // Sun position (matches the flare ring in world.js) and the keep-out
+  // radius the autopilot steers around: the straight line to Rust Dune
+  // ends inside the flare zone, so a raw straight-line course is a
+  // death sentence. A waypoint on the near side of the sun keeps the
+  // cruise outside the zone; only the final approach dips inside it.
   autopilotStep(dt, upgrades) {
-    const target = this.autopilotTarget;
+    let target = this.autopilotTarget;
     if (!target) { this.autopilot = null; return 0; }
+    if (this.autopilotWaypoint) {
+      const wd = Math.hypot(this.autopilotWaypoint.x - this.pos.x, this.autopilotWaypoint.z - this.pos.z);
+      // A waypoint counts as reached when close AND slow. (The first
+      // version only cleared inside 90 SU, but hard braking parks the
+      // ship just outside that radius — a deadlock: no thrust, no clear.
+      // Playtest v2 leg 1 sat there 240 s.)
+      if (wd < 130 && this.vel.length() < 14) {
+        this.autopilotWaypoint = null;
+      } else {
+        target = this.autopilotWaypoint;
+      }
+    }
     const dx = target.x - this.pos.x;
     const dz = target.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
@@ -155,18 +172,35 @@ export class Ship {
     this.heading += step;
     this.thrusting = false;
     let burn = 0;
-    // Thrust when roughly aligned; coast and brake when close.
-    if (Math.abs(diff) < 0.5 && dist > target.size + 55) {
+    const cruise = this.maxSpeed * this.enginePower;
+    const isWaypoint = target === this.autopilotWaypoint;
+    // Waypoints are just a detour point: stop/brake distances are wide.
+    // Real destinations stop at survey standoff (edge ~85 SU).
+    const stopDist = isWaypoint ? 130 : target.size + 85;
+    const brakeDist = isWaypoint ? 200 : target.size + 130;
+    const aligned = Math.abs(diff) < 0.5;
+    if (!isWaypoint && dist <= stopDist && this.vel.length() < 12) {
+      this.autopilot = null; // arrived: hold position
+      this.vel.multiplyScalar(0.25);
+    } else if (dist <= stopDist) {
+      // Too fast on the doorstep: brake hard, never fly through the centre.
+      this.vel.multiplyScalar(Math.max(0, 1 - 4.5 * dt));
+    } else if (dist < brakeDist && this.vel.length() > 14) {
+      // Too fast, too close: brake hard.
+      this.vel.multiplyScalar(Math.max(0, 1 - 4.5 * dt));
+    } else if (aligned && this.vel.length() < cruise * 0.85) {
+      // Thrust when roughly aligned and below ~85% of cruise speed, so
+      // the cruise itself is a free coast instead of burning fuel at the
+      // speed cap the whole way. Close in, this is a gentle creep that
+      // always makes progress — no dead band between brake and arrival.
       this.thrusting = true;
       const accel = 34 * this.enginePower;
       this.vel.x += Math.sin(this.heading) * accel * dt;
       this.vel.z += Math.cos(this.heading) * accel * dt;
-      burn = 1.6 * dt;
-    } else if (dist < target.size + 70) {
-      this.vel.multiplyScalar(Math.max(0, 1 - 2.2 * dt));
-      if (dist < target.size + 48 && this.vel.length() < 6) {
-        this.autopilot = null; // arrived: hold position
-      }
+      burn = 1.1 * dt;
+    } else if (dist < brakeDist) {
+      // Slow and close but not aligned: ease off.
+      this.vel.multiplyScalar(Math.max(0, 1 - 1.5 * dt));
     }
     return burn;
   }
@@ -174,11 +208,31 @@ export class Ship {
   setCourse(site) {
     this.autopilot = site.id;
     this.autopilotTarget = site;
+    this.autopilotWaypoint = null;
+    // Route around the sun when the straight line passes near it.
+    const SUN = { x: -900, z: -700 };
+    const KEEPOUT = 520;
+    const dx = site.x - this.pos.x;
+    const dz = site.z - this.pos.z;
+    const len2 = dx * dx + dz * dz;
+    if (len2 > 0) {
+      let t = ((SUN.x - this.pos.x) * dx + (SUN.z - this.pos.z) * dz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const cx = this.pos.x + t * dx;
+      const cz = this.pos.z + t * dz;
+      if (Math.hypot(SUN.x - cx, SUN.z - cz) < KEEPOUT) {
+        const mx = this.pos.x + dx / 2 - SUN.x;
+        const mz = this.pos.z + dz / 2 - SUN.z;
+        const ml = Math.hypot(mx, mz) || 1;
+        this.autopilotWaypoint = { x: SUN.x + (mx / ml) * 560, z: SUN.z + (mz / ml) * 560, size: 0 };
+      }
+    }
   }
 
   stop() {
     this.autopilot = null;
     this.autopilotTarget = null;
+    this.autopilotWaypoint = null;
     this.vel.set(0, 0, 0);
   }
 }

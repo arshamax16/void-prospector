@@ -5,7 +5,7 @@ import { buildSector, siteKindLabel } from "./sector.js";
 export const SCAN_RANGE_BASE = 300;
 export const SURVEY_RANGE = 95;
 export const SURVEY_TIME = 2.4;
-export const SURVEY_FUEL_COST = 8;
+export const SURVEY_FUEL_COST = 5;
 
 export const UPGRADE_DEFS = [
   {
@@ -129,7 +129,12 @@ export class GameState {
     if (this.flareActive) {
       const dSun = Math.hypot(shipPos.x + 900, shipPos.z + 700);
       if (dSun < 420) {
-        this.hull = Math.max(0, this.hull - 9 * dt);
+        // Flare burn is capped so a healthy ship survives a pass through
+        // the zone (Rust Dune itself sits inside it); plating cuts it
+        // further, so the upgrade actually matters.
+        const plating = this.upgrades.plating || 0;
+        const dps = Math.max(1.5, 3.5 * (1 - 0.15 * plating));
+        this.hull = Math.max(0, this.hull - dps * dt);
         if (!this.lowHullWarned || true) events.push({ type: "flare-burn" });
       }
     }
@@ -152,8 +157,10 @@ export class GameState {
         const push = 26;
         shipPos.x += (dx / (d || 1)) * push;
         shipPos.z += (dz / (d || 1)) * push;
-        this.hull = Math.max(0, this.hull - 7);
-        events.push({ type: "rock-hit" });
+        // Plating absorbs part of a rock strike (min 3 damage).
+        const rockDmg = Math.max(3, 7 - (this.upgrades.plating || 0));
+        this.hull = Math.max(0, this.hull - rockDmg);
+        events.push({ type: "rock-hit", dmg: rockDmg });
         break; // one hit per frame at most
       }
     }
@@ -191,9 +198,10 @@ export class GameState {
     return events;
   }
 
+  // Docked refuel, charged only while the player HOLDS R near the Relay:
+  // 12 fuel/s, 1 credit per 6 fuel; free trickle if broke.
   refuelTick(dt, nearRelay) {
     if (!nearRelay || this.phase !== "playing") return 0;
-    // Docked refuel: 12 fuel/s, 1 credit per 6 fuel; free trickle if broke.
     let rate = 12;
     let gained = Math.min(rate * dt, this.maxFuel - this.fuel);
     if (gained <= 0) return 0;
@@ -208,8 +216,11 @@ export class GameState {
     return free;
   }
 
+  // Repairs run ONLY while the outfitter screen is open (docked): the
+  // player sees the credits tick in the outfitter, so it is never a
+  // silent charge for merely flying past the Relay.
   repairTick(dt, nearRelay) {
-    if (!nearRelay || this.phase !== "playing") return 0;
+    if (!nearRelay || this.phase !== "upgrade") return 0;
     const missing = this.maxHull - this.hull;
     if (missing <= 0) return 0;
     const fixed = Math.min(6 * dt, missing);

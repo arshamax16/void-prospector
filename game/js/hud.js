@@ -30,6 +30,8 @@ export class Hud {
     hullBar.parentElement.classList.toggle("low", state.hull < 30);
   }
 
+  clearLog() { this.logList.innerHTML = ""; }
+
   log(text, major, time) {
     const li = document.createElement("li");
     if (major) li.classList.add("major");
@@ -66,7 +68,7 @@ export class Hud {
     }
     $("t-name").textContent = site.name.toUpperCase();
     $("t-kind").textContent = siteKindLabel(site.kind);
-    $("t-dist").textContent = "DISTANCE " + Math.round(dist) + " SU";
+    $("t-dist").textContent = "DISTANCE " + Math.max(0, Math.round(dist)) + " SU";
     if (site.surveyed) {
       $("t-info").innerHTML = "✓ <b>Surveyed.</b> " + site.flavour;
     } else if (site.scanned) {
