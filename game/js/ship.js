@@ -1,0 +1,205 @@
+// ship.js — the SSV Kestrel: its mesh, Newtonian-ish flight on the sector
+// plane, autopilot, and the chase camera that keeps the destination in view.
+import * as THREE from "three";
+
+export function buildShipMesh() {
+  const ship = new THREE.Group();
+
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.35, metalness: 0.7 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xffb347, roughness: 0.4, metalness: 0.5, emissive: 0x442200 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1c3a5e, roughness: 0.1, metalness: 0.9 });
+
+  // Arrowhead hull.
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(3.2, 11, 4), hullMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.rotation.y = Math.PI / 4;
+  nose.position.z = 4;
+  ship.add(nose);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.6, 9), hullMat);
+  body.position.z = -2.5;
+  ship.add(body);
+
+  // Wings.
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.5, 4.5), accentMat);
+    wing.position.set(side * 6.2, 0, -3.5);
+    wing.rotation.z = side * -0.16;
+    ship.add(wing);
+    const engine = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 3.4, 10), glassMat);
+    engine.rotation.x = Math.PI / 2;
+    engine.position.set(side * 3.4, 0, -7);
+    ship.add(engine);
+  }
+
+  // Cockpit canopy.
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.7, 14, 10), glassMat);
+  canopy.scale.set(1, 0.55, 1.6);
+  canopy.position.set(0, 1.1, 1.5);
+  ship.add(canopy);
+
+  // Engine glow: a sprite that flares with thrust.
+  const glowTex = makeGlowTexture();
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: 0x66aaff, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.0,
+  }));
+  glow.scale.set(7, 7, 1);
+  glow.position.set(0, 0, -9.5);
+  ship.add(glow);
+  ship.userData.engineGlow = glow;
+
+  // Navigation lights.
+  for (const [x, color] of [[-6.8, 0xff4444], [6.8, 0x44ff88]]) {
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 8, 8),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    lamp.position.set(x, 0.4, -3.5);
+    ship.add(lamp);
+  }
+
+  ship.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  return ship;
+}
+
+function makeGlowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.4, "rgba(120,180,255,0.7)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+export class Ship {
+  constructor(mesh) {
+    this.mesh = mesh;
+    this.pos = new THREE.Vector3(90, 0, 60); // parked just off Tessell Relay
+    this.vel = new THREE.Vector3(0, 0, 0);
+    this.heading = Math.PI * 0.75; // facing out into the sector
+    this.thrusting = false;
+    this.autopilot = null; // site id, or null
+    this.enginePower = 1;   // upgrade multiplier
+    this.maxSpeed = 95;
+  }
+
+  get speed() { return this.vel.length(); }
+
+  // dt in seconds. input: {thrust, turn, brake}. Returns fuel burned.
+  update(dt, input, upgrades) {
+    const turnRate = 2.6 * (upgrades.engineLevel >= 2 ? 1.15 : 1);
+    if (input.turn !== 0) {
+      this.heading += input.turn * turnRate * dt;
+      this.autopilot = null;
+    }
+    let fuelBurn = 0;
+    this.thrusting = false;
+
+    if (this.autopilot) {
+      fuelBurn += this.autopilotStep(dt, upgrades);
+    } else if (input.thrust) {
+      this.thrusting = true;
+      const accel = 34 * this.enginePower;
+      this.vel.x += Math.sin(this.heading) * accel * dt;
+      this.vel.z += Math.cos(this.heading) * accel * dt;
+      fuelBurn += 1.6 * dt;
+    }
+    if (input.brake) {
+      this.vel.multiplyScalar(Math.max(0, 1 - 2.4 * dt));
+      this.autopilot = null;
+    }
+
+    // Gentle drag so the ship settles; hard cap on speed.
+    this.vel.multiplyScalar(Math.max(0, 1 - 0.12 * dt));
+    if (this.vel.length() > this.maxSpeed * this.enginePower) {
+      this.vel.setLength(this.maxSpeed * this.enginePower);
+    }
+
+    this.pos.addScaledVector(this.vel, dt);
+    // Keep the ship inside the sector.
+    const r = Math.hypot(this.pos.x, this.pos.z);
+    if (r > 1480) {
+      const s = 1480 / r;
+      this.pos.x *= s; this.pos.z *= s;
+      this.vel.multiplyScalar(-0.25);
+      this.autopilot = null;
+    }
+
+    // Mesh follows state; slight banking into turns and a gentle bob.
+    this.mesh.position.set(this.pos.x, Math.sin(performance.now() / 900) * 1.6, this.pos.z);
+    this.mesh.rotation.y = this.heading;
+    this.mesh.rotation.z = -input.turn * 0.28;
+    this.mesh.userData.engineGlow.material.opacity = this.thrusting ? 0.85 : 0.12;
+    const glowScale = this.thrusting ? 11 : 6;
+    this.mesh.userData.engineGlow.scale.set(glowScale, glowScale, 1);
+    return fuelBurn;
+  }
+
+  autopilotStep(dt, upgrades) {
+    const target = this.autopilotTarget;
+    if (!target) { this.autopilot = null; return 0; }
+    const dx = target.x - this.pos.x;
+    const dz = target.z - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const want = Math.atan2(dx, dz);
+    let diff = want - this.heading;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const turnRate = 2.6;
+    const step = Math.max(-turnRate * dt, Math.min(turnRate * dt, diff));
+    this.heading += step;
+    this.thrusting = false;
+    let burn = 0;
+    // Thrust when roughly aligned; coast and brake when close.
+    if (Math.abs(diff) < 0.5 && dist > target.size + 55) {
+      this.thrusting = true;
+      const accel = 34 * this.enginePower;
+      this.vel.x += Math.sin(this.heading) * accel * dt;
+      this.vel.z += Math.cos(this.heading) * accel * dt;
+      burn = 1.6 * dt;
+    } else if (dist < target.size + 70) {
+      this.vel.multiplyScalar(Math.max(0, 1 - 2.2 * dt));
+      if (dist < target.size + 48 && this.vel.length() < 6) {
+        this.autopilot = null; // arrived: hold position
+      }
+    }
+    return burn;
+  }
+
+  setCourse(site) {
+    this.autopilot = site.id;
+    this.autopilotTarget = site;
+  }
+
+  stop() {
+    this.autopilot = null;
+    this.autopilotTarget = null;
+    this.vel.set(0, 0, 0);
+  }
+}
+
+// Chase camera: above and behind the ship, looking ahead toward its heading
+// (or toward the autopilot target, so the destination is on screen).
+export function updateCamera(camera, ship, target, dt, time) {
+  const back = 95;
+  const up = 72;
+  const hx = Math.sin(ship.heading);
+  const hz = Math.cos(ship.heading);
+  const wantPos = new THREE.Vector3(
+    ship.pos.x - hx * back,
+    up + Math.sin(time * 0.4) * 2,
+    ship.pos.z - hz * back
+  );
+  camera.position.lerp(wantPos, Math.min(1, dt * 3.2));
+  const look = new THREE.Vector3(ship.pos.x + hx * 60, 0, ship.pos.z + hz * 60);
+  if (target) {
+    // Blend the look point toward the target so the destination stays visible.
+    look.lerp(new THREE.Vector3(target.x, target.y, target.z), 0.35);
+  }
+  camera.lookAt(look);
+}

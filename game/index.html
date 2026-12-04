@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Void Prospector — Chart the Veil Reach</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./css/hud.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.min.js" } }
+</script>
+</head>
+<body>
+<div id="scene-wrap"></div>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <header id="topbar">
+    <div class="brand">VOID&nbsp;PROSPECTOR <span>· SSV KESTREL · THE VEIL REACH</span></div>
+    <div class="meters">
+      <div class="meter"><label>FUEL</label><div class="bar"><i id="m-fuel"></i></div><b id="v-fuel">100</b></div>
+      <div class="meter"><label>HULL</label><div class="bar"><i id="m-hull"></i></div><b id="v-hull">100</b></div>
+      <div class="meter"><label>CREDITS</label><b id="v-credits" class="num">40</b></div>
+      <div class="meter"><label>ORE</label><b id="v-ore" class="num">0</b></div>
+      <div class="meter"><label>DATA</label><b id="v-data" class="num">0</b></div>
+      <div class="meter"><label>ATLAS</label><b id="v-atlas" class="num">0 / 7</b></div>
+      <div class="meter"><label>TIME</label><b id="v-time" class="num">00:00</b></div>
+    </div>
+  </header>
+
+  <aside id="log-panel">
+    <h2>CAPTAIN'S LOG</h2>
+    <ol id="log-list"></ol>
+  </aside>
+
+  <aside id="target-panel">
+    <h2 id="t-name">NO TARGET</h2>
+    <p id="t-kind">Click a world to set course</p>
+    <p id="t-dist">—</p>
+    <p id="t-info">Fly close, press <b>E</b> to scan, <b>F</b> to survey.</p>
+    <div id="t-actions"></div>
+  </aside>
+
+  <div id="toast"></div>
+
+  <div id="radar-wrap">
+    <canvas id="radar" width="180" height="180"></canvas>
+    <div class="radar-label">SECTOR RADAR</div>
+  </div>
+
+  <footer id="controls">
+    <span><b>W A S D</b> thrust / turn / brake</span>
+    <span><b>Click</b> set course</span>
+    <span><b>E</b> scan</span>
+    <span><b>F</b> survey / land</span>
+    <span><b>R</b> refuel at Relay</span>
+    <span><b>B</b> upgrades</span>
+    <span><b>P</b> pause</span>
+    <span><b>M</b> sound</span>
+  </footer>
+
+  <div id="survey-progress" class="hidden"><div><i id="survey-fill"></i></div><span id="survey-label">SURVEYING…</span></div>
+</div>
+
+<!-- ============ Title screen ============ -->
+<div id="title-screen">
+  <div class="title-card">
+    <p class="kicker">MAKE.FUN · BEST SPACE EXPLORATION GAME</p>
+    <h1>VOID<br>PROSPECTOR</h1>
+    <p class="premise">You are Captain <b>Ilka Voss</b> of the survey ship <b>SSV Kestrel</b>.
+      The Veil Reach — five uncharted worlds, one derelict, one lost beacon —
+      seven sites to chart. Fuel is money. Every scan is a gamble.
+      Chart the whole sector and bring the atlas home.</p>
+    <ul class="how">
+      <li><b>Fly</b> — W thrust, A/D turn, S brake, or click a world to autopilot there.</li>
+      <li><b>Scan</b> — press E in range to learn what a world hides.</li>
+      <li><b>Survey</b> — press F up close to land, harvest ore and data, and log the find.</li>
+      <li><b>Survive</b> — mind the asteroid belt, the sun's flares, and your fuel gauge.</li>
+      <li><b>Upgrade</b> — spend credits at Tessell Relay (B) for tanks, scanners, engines, plating.</li>
+    </ul>
+    <button id="launch-btn">▶ &nbsp;LAUNCH THE KESTREL</button>
+    <p class="fine">A complete original game. No network, no account, no ads — just you and the void.</p>
+  </div>
+</div>
+
+<!-- ============ Upgrade dock ============ -->
+<div id="upgrade-screen" class="hidden">
+  <div class="panel-card">
+    <h2>TESSELL RELAY — OUTFITTER</h2>
+    <p class="sub">Docked at the relay. Spend credits on the Kestrel. <span id="up-credits"></span></p>
+    <div id="upgrade-list"></div>
+    <button id="upgrade-close">UNDOCK — BACK TO THE VOID</button>
+  </div>
+</div>
+
+<!-- ============ End screens ============ -->
+<div id="end-screen" class="hidden">
+  <div class="panel-card">
+    <h2 id="end-title">SECTOR CHARTED</h2>
+    <p id="end-body"></p>
+    <div id="end-stats"></div>
+    <button id="again-btn">FLY AGAIN</button>
+  </div>
+</div>
+
+<div id="pause-screen" class="hidden"><div class="panel-card"><h2>PAUSED</h2><p>Press P to resume.</p></div></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
