@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Void Prospector — Chart the Veil Reach</title>
+<title>Void Prospector — 21 Worlds · 3 Sectors · 18 Missions · 1 Vault</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./css/hud.css">
 <script type="importmap">
@@ -23,7 +23,9 @@
       <div class="meter"><label>CREDITS</label><b id="v-credits" class="num">40</b></div>
       <div class="meter"><label>ORE</label><b id="v-ore" class="num">0</b></div>
       <div class="meter"><label>DATA</label><b id="v-data" class="num">0</b></div>
-      <div class="meter"><label>ATLAS</label><b id="v-atlas" class="num">0 / 7</b></div>
+      <div class="meter"><label>ATLAS</label><b id="v-atlas" class="num">0 / 21</b></div>
+      <div class="meter"><label>SECTOR</label><b id="v-sector" class="num">1 / 3</b></div>
+      <div class="meter"><label>MISSIONS</label><b id="v-missions" class="num">0 / 18</b></div>
       <div class="meter"><label>TIME</label><b id="v-time" class="num">00:00</b></div>
     </div>
   </header>
@@ -41,6 +43,11 @@
     <div id="t-actions"></div>
   </aside>
 
+  <aside id="mission-panel" class="hidden">
+    <h2>MISSION BOARD <span id="mission-count"></span></h2>
+    <div id="mission-list"></div>
+  </aside>
+
   <div id="toast"></div>
 
   <div id="radar-wrap">
@@ -52,7 +59,9 @@
     <span><b>W A S D</b> thrust / turn / brake</span>
     <span><b>Click</b> set course</span>
     <span><b>E</b> scan</span>
-    <span><b>F</b> survey / land</span>
+    <span><b>F</b> land + survey</span>
+    <span><b>J</b> missions</span>
+    <span><b>G</b> warp at gate</span>
     <span><b>R</b> refuel at Relay · 1 cr / 6 fuel</span>
     <span><b>B</b> upgrades</span>
     <span><b>P</b> pause</span>
@@ -68,15 +77,18 @@
     <p class="kicker">MAKE.FUN · BEST SPACE EXPLORATION GAME</p>
     <h1>VOID<br>PROSPECTOR</h1>
     <p class="premise">You are Captain <b>Ilka Voss</b> of the survey ship <b>SSV Kestrel</b>.
-      The Veil Reach — five uncharted worlds, one derelict, one lost beacon —
-      seven sites to chart. Fuel is money. Every scan is a gamble.
-      Chart the whole sector and bring the atlas home.</p>
+      Three sectors — the Veil Reach, the Ember Deep, the Hollow Crown — twenty-one
+      worlds, derelicts and anomalies to chart, eighteen missions to complete,
+      and one sealed Vault waiting at the far end of the dark. Fuel is money.
+      Every scan is a gamble. Chart it all and bring the atlas home.</p>
     <ul class="how">
       <li><b>Fly</b> — W thrust, A/D turn, S brake, or click a world to autopilot there.</li>
       <li><b>Scan</b> — press E in range to learn what a world hides.</li>
-      <li><b>Survey</b> — press F up close to land, harvest ore and data, and log the find.</li>
+      <li><b>Land + survey</b> — press F up close to land, harvest ore and data, and log the find.</li>
+      <li><b>Missions</b> — press J for the contract board: 18 missions that pay in credits.</li>
+      <li><b>Trade + warp</b> — sell ore and data at any relay; buy a Warp Drive, then press G at a gate to jump sectors.</li>
       <li><b>Survive</b> — mind the asteroid belt, the sun's flares, and your fuel gauge.</li>
-      <li><b>Upgrade</b> — spend credits at Tessell Relay (B) for tanks, scanners, engines, plating.</li>
+      <li><b>Upgrade</b> — spend credits at a relay (B): 8 lines — tanks, scanners, engines, plating, shields, cargo, warp, mining.</li>
     </ul>
     <button id="launch-btn">▶ &nbsp;LAUNCH THE KESTREL</button>
     <p class="fine">A complete original game. No network, no account, no ads — just you and the void.</p>
@@ -86,10 +98,23 @@
 <!-- ============ Upgrade dock ============ -->
 <div id="upgrade-screen" class="hidden">
   <div class="panel-card">
-    <h2>TESSELL RELAY — OUTFITTER</h2>
+    <h2 id="up-title">TESSELL RELAY — OUTFITTER</h2>
     <p class="sub">Docked at the relay. Spend credits on the Kestrel. Hull repairs run while docked here (1 cr / 4 hull). <span id="up-credits"></span></p>
     <div id="upgrade-list"></div>
+    <h3 class="trade-head">TRADE — SELL ORE + DATA</h3>
+    <p class="sub" id="trade-prices"></p>
+    <div id="trade-list"></div>
     <button id="upgrade-close">UNDOCK — BACK TO THE VOID</button>
+  </div>
+</div>
+
+<!-- ============ Derelict encounter ============ -->
+<div id="encounter-screen" class="hidden">
+  <div class="panel-card">
+    <h2 id="enc-title">THE MARROW IS NOT EMPTY</h2>
+    <p id="enc-body" class="sub"></p>
+    <button id="enc-board">BOARD HER</button>
+    <button id="enc-leave">LEAVE HER BE</button>
   </div>
 </div>
 

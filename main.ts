@@ -1,4 +1,5 @@
-// Void Prospector — entrypoint for make.fun "best space exploration game".
+// Void Prospector — 21 Worlds · 3 Sectors · 18 Missions · 1 Vault.
+// Entrypoint for make.fun "best space exploration game".
 // Copies game/ and screenshots/ into the output directory and writes the
 // dossier with buildDossier from vendor/makefun-game.ts. Node 22 stdlib only.
 // It never removes the output directory itself: the grader runs as a user
@@ -23,7 +24,7 @@ function sweepContents(dir: string): void {
 
 function handIn(): void {
   // Fail fast with a readable error instead of a bare ENOENT from cpSync.
-  for (const needed of ["game/index.html", "game/vendor/three.min.js", "screenshots"]) {
+  for (const needed of ["game/index.html", "game/vendor/three.min.js", "game/js/missions.js", "game/js/npcs.js", "screenshots"]) {
     if (!existsSync(join(repoRoot, needed))) {
       throw new Error(`Void Prospector: missing ${needed} in the repository`);
     }

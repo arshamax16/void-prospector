@@ -1,6 +1,7 @@
 // game.js — the rules of Void Prospector: resources, scanning, surveying,
-// hazards (belt, flares, storm), the relay outfitter, and the win/lose arc.
-import { buildSector, siteKindLabel } from "./sector.js";
+// landing, trading, warping, missions, hazards (belt, flares, storm), the
+// relay outfitter, and the win/lose arc across three sectors.
+import { buildSectors, TRADE_PRICES, siteKindLabel } from "./sector.js";
 
 export const SCAN_RANGE_BASE = 300;
 export const SURVEY_RANGE = 95;
@@ -32,12 +33,50 @@ export const UPGRADE_DEFS = [
     cost: (lv) => 30 + lv * 25,
     apply: (s) => { s.maxHull += 30; },
   },
+  {
+    key: "shield", name: "Aegis Shield Array", max: 3,
+    desc: "Storms drain 25% less fuel and flares burn 20% less hull per level.",
+    cost: (lv) => 45 + lv * 35,
+    apply: () => {},
+  },
+  {
+    key: "cargo", name: "Deep Cargo Hold", max: 2,
+    desc: "+50% ore and data sale prices per level. Sell far, sell dear.",
+    cost: (lv) => 50 + lv * 40,
+    apply: () => {},
+  },
+  {
+    key: "warp", name: "Warp Drive", max: 2,
+    desc: "Lv 1 unlocks the warp gates. Lv 2 halves the fuel a warp costs.",
+    cost: (lv) => 60 + lv * 60,
+    apply: () => {},
+  },
+  {
+    key: "mining", name: "Mining Laser Array", max: 3,
+    desc: "+25% ore from every survey per level. The rock pays better.",
+    cost: (lv) => 35 + lv * 30,
+    apply: () => {},
+  },
 ];
 
 export class GameState {
   constructor() {
-    this.sector = buildSector();
+    this.sectors = buildSectors();
+    this.sectorIndex = 0;
     this.reset();
+  }
+
+  // The sector the Kestrel is flying in right now.
+  get sector() { return this.sectors[this.sectorIndex]; }
+
+  get scannedCount() {
+    let n = 0;
+    for (const sec of this.sectors) for (const s of sec.sites) if (s.scanned) n++;
+    return n;
+  }
+
+  get upgradesOwned() {
+    return Object.values(this.upgrades).filter((lv) => lv > 0).length;
   }
 
   reset() {
@@ -45,19 +84,36 @@ export class GameState {
     this.hull = 100; this.maxHull = 100;
     this.credits = 40; this.ore = 0; this.data = 0;
     this.elapsed = 0;
-    this.upgrades = { tank: 0, scanner: 0, engine: 0, plating: 0 };
+    this.upgrades = { tank: 0, scanner: 0, engine: 0, plating: 0, shield: 0, cargo: 0, warp: 0, mining: 0 };
     this.enginePower = 1;
     this.surveyedCount = 0;
-    this.totalSites = this.sector.sites.filter((s) => s.kind !== "relay").length;
+    this.totalSites = 0;
+    for (const sec of this.sectors) {
+      this.totalSites += sec.sites.filter((s) => s.kind !== "relay" && s.kind !== "gate").length;
+    }
     this.phase = "title"; // title | playing | paused | upgrade | won | lost
-    this.surveying = null; // {site, progress}
+    this.surveying = null; // {site, progress, landed}
     this.flareTimer = 0;
     this.flareActive = false;
     this.stormAngle = 0.6;
     this.stormPos = { x: 500, z: 500 };
     this.lowFuelWarned = false;
     this.lowHullWarned = false;
-    for (const s of this.sector.sites) { s.scanned = false; s.surveyed = false; }
+    // Mission ledger: contracts, trading, landings, encounters.
+    this.missionsDone = {};
+    this.missionRewards = 0;
+    this.trades = 0;
+    this.landings = 0;
+    this.derelictsSurveyed = 0;
+    this.beaconSurveyed = false;
+    this.vaultSurveyed = false;
+    this.stormRides = 0;
+    this.flareSurvived = false;
+    this.sectorsVisited = [0];
+    this.encounteredDerelicts = {};
+    for (const sec of this.sectors) {
+      for (const s of sec.sites) { s.scanned = false; s.surveyed = false; }
+    }
   }
 
   get scanRange() { return SCAN_RANGE_BASE + 90 * (this.upgrades.scanner || 0); }
@@ -77,10 +133,16 @@ export class GameState {
     return site;
   }
 
+  // Landable worlds (lava, swamp, ice, desert) are surveyed from the
+  // surface: the Kestrel lands, and a landing pays a 20% yield bonus.
+  static isLandable(kind) {
+    return kind === "lava" || kind === "swamp" || kind === "ice" || kind === "desert";
+  }
+
   startSurvey(site) {
-    if (this.phase !== "playing" || site.surveyed || site.kind === "relay") return false;
+    if (this.phase !== "playing" || site.surveyed || site.kind === "relay" || site.kind === "gate") return false;
     if (this.fuel < SURVEY_FUEL_COST) return false;
-    this.surveying = { site, progress: 0 };
+    this.surveying = { site, progress: 0, landed: GameState.isLandable(site.kind) };
     return true;
   }
 
@@ -89,14 +151,24 @@ export class GameState {
     if (!this.surveying) return null;
     this.surveying.progress += dt / SURVEY_TIME;
     if (this.surveying.progress < 1) return null;
-    const site = this.surveying.site;
+    const survey = this.surveying;
+    const site = survey.site;
     this.surveying = null;
     this.fuel = Math.max(0, this.fuel - SURVEY_FUEL_COST);
     site.surveyed = true;
     this.surveyedCount++;
-    this.ore += site.ore;
-    this.data += site.data;
-    this.credits += site.credits;
+    // Mining lasers raise the ore cut; a landing pays a 20% bonus on all three.
+    const oreGain = Math.round(site.ore * (1 + 0.25 * (this.upgrades.mining || 0)) * (survey.landed ? 1.2 : 1));
+    const dataGain = Math.round(site.data * (survey.landed ? 1.2 : 1));
+    const creditGain = Math.round(site.credits * (survey.landed ? 1.2 : 1));
+    if (survey.landed) this.landings++;
+    if (site.kind === "derelict") this.derelictsSurveyed++;
+    if (site.kind === "beacon") this.beaconSurveyed = true;
+    if (site.kind === "vault") this.vaultSurveyed = true;
+    this.ore += oreGain;
+    this.data += dataGain;
+    this.credits += creditGain;
+    site.lastYield = { ore: oreGain, data: dataGain, credits: creditGain, landed: survey.landed };
     return site;
   }
 
@@ -113,12 +185,51 @@ export class GameState {
     return true;
   }
 
+  // Warp through the current sector's gate to the next sector. Needs the
+  // Warp Drive (Lv 1); Lv 2 halves the fuel cost. Returns a result object.
+  tryWarp() {
+    if ((this.upgrades.warp || 0) < 1) return { ok: false, reason: "The gates need a Warp Drive — buy one at a relay outfitter." };
+    const cost = (this.upgrades.warp || 0) >= 2 ? 5 : 10;
+    if (this.fuel < cost) return { ok: false, reason: "Not enough fuel to warp (" + cost + " needed)." };
+    this.fuel -= cost;
+    this.sectorIndex = (this.sectorIndex + 1) % this.sectors.length;
+    if (!this.sectorsVisited.includes(this.sectorIndex)) this.sectorsVisited.push(this.sectorIndex);
+    return { ok: true, sector: this.sector, cost };
+  }
+
+  // Sell ore or data at a relay. Prices rise the further out you fly,
+  // and the Deep Cargo Hold raises them further. Each sale is one trade.
+  tradePrice(kind) {
+    const base = TRADE_PRICES[this.sectorIndex][kind];
+    return base * (1 + 0.5 * (this.upgrades.cargo || 0));
+  }
+
+  sellOre(amount) {
+    const n = Math.min(amount, this.ore);
+    if (n <= 0) return 0;
+    const gain = Math.floor(n * this.tradePrice("ore"));
+    this.ore -= n;
+    this.credits += gain;
+    this.trades++;
+    return gain;
+  }
+
+  sellData(amount) {
+    const n = Math.min(amount, this.data);
+    if (n <= 0) return 0;
+    const gain = Math.floor(n * this.tradePrice("data"));
+    this.data -= n;
+    this.credits += gain;
+    this.trades++;
+    return gain;
+  }
+
   // Hazards tick once per frame. Returns an array of event strings for the log/toast.
   tickHazards(dt, shipPos, shipSpeed, sounds) {
     const events = [];
     this.elapsed += dt;
 
-    // Solar flare cycle.
+    // Solar flare cycle, around THIS sector's sun.
     this.flareTimer += dt;
     const inCycle = this.flareTimer % this.sector.flarePeriod;
     const wasActive = this.flareActive;
@@ -127,25 +238,29 @@ export class GameState {
       events.push({ type: "flare-start" });
     }
     if (this.flareActive) {
-      const dSun = Math.hypot(shipPos.x + 900, shipPos.z + 700);
+      const dSun = Math.hypot(shipPos.x - this.sector.sun.x, shipPos.z - this.sector.sun.z);
       if (dSun < 420) {
         // Flare burn is capped so a healthy ship survives a pass through
-        // the zone (Rust Dune itself sits inside it); plating cuts it
-        // further, so the upgrade actually matters.
+        // the zone (Rust Dune itself sits inside it); plating and the
+        // shield array cut it further, so the upgrades actually matter.
         const plating = this.upgrades.plating || 0;
-        const dps = Math.max(1.5, 3.5 * (1 - 0.15 * plating));
+        const shield = this.upgrades.shield || 0;
+        const dps = Math.max(1.5, 3.5 * (1 - 0.15 * plating) * (1 - 0.2 * shield));
         this.hull = Math.max(0, this.hull - dps * dt);
+        if (this.hull > 0) this.flareSurvived = true;
         if (!this.lowHullWarned || true) events.push({ type: "flare-burn" });
       }
     }
 
     // Void storm drifts slowly around the sector and saps fuel.
     this.stormAngle += dt * 0.02;
-    this.stormPos.x = Math.cos(this.stormAngle) * 700;
-    this.stormPos.z = Math.sin(this.stormAngle * 1.3) * 700;
+    this.stormPos.x = this.sector.cx + Math.cos(this.stormAngle) * 700;
+    this.stormPos.z = this.sector.cz + Math.sin(this.stormAngle * 1.3) * 700;
     const dStorm = Math.hypot(shipPos.x - this.stormPos.x, shipPos.z - this.stormPos.z);
     if (dStorm < 190) {
-      this.fuel = Math.max(0, this.fuel - 3.5 * dt);
+      const shield = this.upgrades.shield || 0;
+      this.fuel = Math.max(0, this.fuel - 3.5 * (1 - 0.25 * shield) * dt);
+      this.stormRides++;
       events.push({ type: "storm" });
     }
 
@@ -239,7 +354,10 @@ export class GameState {
   endStatsHtml() {
     return "Credits <b>" + Math.floor(this.credits) + "</b> · Ore <b>" + this.ore +
       "</b> · Data <b>" + this.data + "</b><br>Atlas <b>" + this.surveyedCount +
-      " / " + this.totalSites + "</b> · Mission time <b>" + fmtTime(this.elapsed) +
+      " / " + this.totalSites + "</b> · Sectors <b>" + this.sectorsVisited.length +
+      " / 3</b> · Missions <b>" + Object.keys(this.missionsDone).length +
+      " / 18</b><br>Landings <b>" + this.landings + "</b> · Trades <b>" + this.trades +
+      "</b> · Mission time <b>" + fmtTime(this.elapsed) +
       "</b><br>Final score <b>" + Math.floor(this.score()) + "</b>";
   }
 }

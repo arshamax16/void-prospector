@@ -60,6 +60,19 @@ body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #dfe
 #t-actions button:hover { background: #2a4d8f; }
 #t-actions button:disabled { opacity: .45; cursor: default; }
 
+/* ---- mission board ---- */
+#mission-panel {
+  position: absolute; right: 14px; top: 330px; width: 272px; max-height: 44vh;
+  background: rgba(5,10,24,.82); border: 1px solid #2c3f66; border-radius: 10px;
+  padding: 10px 12px; overflow-y: auto; backdrop-filter: blur(2px);
+}
+#mission-panel h2 { font-size: 11px; letter-spacing: .22em; color: #ffd27a; margin-bottom: 8px; }
+#mission-panel h2 span { color: #8fa8d8; }
+#mission-list .mi { display: flex; gap: 8px; font-size: 12px; line-height: 1.45; padding: 5px 0; color: #c6d4f2; border-bottom: 1px solid #1d2c4e; }
+#mission-list .mi b { color: #8fd0ff; }
+#mission-list .mi.done { color: #7fae8f; }
+#mission-list .mi.done b { color: #37d67a; }
+
 /* ---- toast ---- */
 #toast {
   position: absolute; left: 50%; top: 76px; transform: translateX(-50%);
@@ -91,7 +104,7 @@ body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #dfe
 #survey-label { font-size: 11px; letter-spacing: .2em; color: #8fd0ff; }
 
 /* ---- overlays ---- */
-#title-screen, #end-screen, #pause-screen {
+#title-screen, #end-screen, #pause-screen, #encounter-screen {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at 50% 30%, rgba(20,40,90,.55), rgba(2,4,12,.88));
 }
@@ -125,8 +138,8 @@ body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #dfe
 .panel-card h2 { font-size: 20px; letter-spacing: .1em; color: #ffd27a; margin-bottom: 6px; }
 .panel-card .sub { font-size: 13px; color: #c6d4f2; margin-bottom: 12px; }
 #upgrade-list .up {
-  display: flex; align-items: center; gap: 12px; padding: 10px 4px;
-  border-bottom: 1px solid #1d2c4e; font-size: 13.5px;
+  display: flex; align-items: center; gap: 12px; padding: 7px 4px;
+  border-bottom: 1px solid #1d2c4e; font-size: 13px;
 }
 #upgrade-list .up b { color: #fff; min-width: 170px; }
 #upgrade-list .up span { flex: 1; color: #8fa8d8; font-size: 12.5px; }
@@ -135,14 +148,32 @@ body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #dfe
   background: #1d3a6e; color: #ffe9b0; border: 1px solid #4d7dd1; border-radius: 6px; cursor: pointer;
 }
 #upgrade-list .up button:disabled { opacity: .4; cursor: default; }
+.trade-head { font-size: 13px; letter-spacing: .18em; color: #ffd27a; margin: 10px 0 2px; }
+#trade-list .tr { display: flex; align-items: center; gap: 12px; padding: 6px 4px; border-bottom: 1px solid #1d2c4e; font-size: 13px; }
+#trade-list .tr span { flex: 1; color: #c6d4f2; }
+#trade-list .tr button {
+  pointer-events: auto; padding: 7px 12px; font-weight: 800; font-size: 12.5px;
+  background: #1d3a6e; color: #ffe9b0; border: 1px solid #4d7dd1; border-radius: 6px; cursor: pointer;
+}
+#trade-list .tr button:disabled { opacity: .4; cursor: default; }
+#enc-board, #enc-leave {
+  pointer-events: auto; display: block; width: 100%; padding: 13px; margin-top: 10px;
+  font-size: 15px; font-weight: 800; letter-spacing: .1em; border-radius: 9px; cursor: pointer;
+}
+#enc-board { color: #0a1020; background: linear-gradient(90deg, #ffb347, #ffd27a); border: none; }
+#enc-leave { color: #dfe8ff; background: #1d3a6e; border: 1px solid #4d7dd1; }
 #end-body { font-size: 15px; line-height: 1.6; color: #c6d4f2; margin: 8px 0 14px; }
 #end-stats { font-size: 14px; line-height: 1.9; color: #fff; margin-bottom: 10px; }
 #end-stats b { color: #ffd27a; }
 #pause-screen .panel-card { text-align: center; width: min(340px, 90vw); }
 
 @media (max-width: 760px) {
-  #log-panel { width: 220px; top: 96px; }
-  #target-panel { width: 210px; top: 96px; }
+  #log-panel { width: 180px; top: 96px; left: 8px; }
+  #target-panel { width: 180px; top: 96px; right: 8px; }
+  #topbar .brand { display: none; }
+  .meters { gap: 10px; }
+  #toast { top: 58px; font-size: 12px; }
+  #mission-panel { top: auto; bottom: 52px; right: 8px; left: 8px; width: auto; max-height: 32vh; }
   .brand span { display: none; }
   .title-card h1 { font-size: 40px; }
   #radar-wrap { display: none; }

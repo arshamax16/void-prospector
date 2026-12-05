@@ -12,29 +12,96 @@ function canvasTexture(size, painter) {
   return tex;
 }
 
-function planetTexture(baseHex, accentHex, rand, bands) {
-  return canvasTexture(256, (ctx, s) => {
-    const base = "#" + baseHex.toString(16).padStart(6, "0");
-    const accent = "#" + accentHex.toString(16).padStart(6, "0");
+// A planet's skin at 512px: mottled terrain, wavy storm bands, cloud
+// streaks, rimmed craters — plus a grayscale twin used as a bump map so
+// the terminator shows real relief instead of a flat disc.
+function planetSkin(baseHex, accentHex, rand, bands, kind) {
+  const base = "#" + baseHex.toString(16).padStart(6, "0");
+  const accent = "#" + accentHex.toString(16).padStart(6, "0");
+  const map = canvasTexture(512, (ctx, s) => {
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, s, s);
-    // Horizontal bands for atmosphere / terrain.
-    for (let i = 0; i < bands; i++) {
-      ctx.fillStyle = rand() > 0.5 ? accent : base;
+    // Mottled terrain: soft blobs in base, accent, dark and light.
+    const shades = [base, accent, "#000000", "#ffffff"];
+    for (let i = 0; i < 300; i++) {
+      const x = rand() * s, y = rand() * s, r = range(rand, 6, 46);
+      const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+      g.addColorStop(0, shades[Math.floor(rand() * shades.length)]);
+      g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.globalAlpha = range(rand, 0.08, 0.3);
-      const y = rand() * s;
-      const h = range(rand, 4, 26);
-      ctx.fillRect(0, y, s, h);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    // Craters / blotches.
-    ctx.globalAlpha = 0.35;
-    for (let i = 0; i < 90; i++) {
-      ctx.fillStyle = rand() > 0.5 ? "#000000" : accent;
-      ctx.beginPath();
-      ctx.arc(rand() * s, rand() * s, range(rand, 1, 7), 0, Math.PI * 2);
-      ctx.fill();
+    // Wavy storm bands: rows of short dashes that wander with a sine.
+    for (let i = 0; i < bands; i++) {
+      const y0 = rand() * s;
+      const amp = range(rand, 3, 10);
+      const ph = rand() * Math.PI * 2;
+      ctx.fillStyle = rand() > 0.5 ? accent : base;
+      ctx.globalAlpha = range(rand, 0.15, 0.4);
+      for (let x = 0; x < s; x += 8) {
+        const y = y0 + Math.sin(x / 46 + ph) * amp;
+        ctx.fillRect(x, y, 8, range(rand, 3, 9));
+      }
+    }
+    // Cloud streaks: pale, soft, drifting across the disc.
+    if (kind === "gas" || kind === "swamp" || kind === "ice") {
+      for (let i = 0; i < 46; i++) {
+        const x = rand() * s, y = rand() * s, w = range(rand, 40, 130);
+        const g = ctx.createRadialGradient(x, y, 1, x, y, w);
+        g.addColorStop(0, "rgba(255,255,255,0.5)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.globalAlpha = range(rand, 0.1, 0.35);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x, y, w, w * 0.32, range(rand, -0.4, 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Craters with lit rims.
+    for (let i = 0; i < 60; i++) {
+      const x = rand() * s, y = rand() * s, r = range(rand, 2, 9);
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = "#000000";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = accent; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x, y, r + 1, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  });
+  // Bump twin: the same mottling in grayscale, for relief at the terminator.
+  const bump = canvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = "#808080";
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 220; i++) {
+      const x = rand() * s, y = rand() * s, r = range(rand, 4, 26);
+      const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+      const v = Math.floor(range(rand, 40, 215));
+      g.addColorStop(0, "rgb(" + v + "," + v + "," + v + ")");
+      g.addColorStop(1, "rgba(128,128,128,0)");
+      ctx.globalAlpha = range(rand, 0.2, 0.55);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+  });
+  return { map, bump };
+}
+
+// A separate translucent cloud shell that drifts over the planet.
+function cloudTexture(rand) {
+  return canvasTexture(256, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    for (let i = 0; i < 70; i++) {
+      const x = rand() * s, y = rand() * s, w = range(rand, 24, 90);
+      const g = ctx.createRadialGradient(x, y, 1, x, y, w);
+      g.addColorStop(0, "rgba(255,255,255,0.55)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.3, range(rand, -0.5, 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
   });
 }
 
@@ -53,13 +120,13 @@ function nebulaTexture(rand, hueA, hueB) {
   });
 }
 
-export function buildWorld(sector) {
-  const rand = mulberry32(sector.seed + 7);
+export function buildWorld(sectors) {
+  const rand = mulberry32(sectors[0].seed + 7);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x03040c);
-  scene.fog = new THREE.FogExp2(0x03040c, 0.00035);
+  scene.background = new THREE.Color(0x02030a);
+  scene.fog = new THREE.FogExp2(0x02030a, 0.00028);
 
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 6000);
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 9000);
   camera.position.set(0, 190, 320);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -67,38 +134,66 @@ export function buildWorld(sector) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.getElementById("scene-wrap").appendChild(renderer.domElement);
 
-  // ---- lights: the sun does the heavy lifting, plus a soft ambient ----
-  const sunLight = new THREE.PointLight(0xffe0b0, 900000, 0, 1.6);
-  sunLight.position.set(-900, 60, -700);
-  scene.add(sunLight);
-  scene.add(new THREE.AmbientLight(0x334466, 1.6));
-  const rim = new THREE.DirectionalLight(0x88aaff, 0.7);
+  // ---- lights: one sun per sector, a cool fill so the night side is
+  // never pitch black, and a soft ambient to lift the shadows ----
+  const sunLights = [];
+  const sunGlows = [];
+  const flareRings = [];
+  for (const sector of sectors) {
+    const sunLight = new THREE.PointLight(0xffe0b0, 900000, 0, 1.6);
+    sunLight.position.set(sector.sun.x, 60, sector.sun.z);
+    scene.add(sunLight);
+    sunLights.push(sunLight);
+    const sun = new THREE.Mesh(
+      new THREE.SphereGeometry(90, 32, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffc861 })
+    );
+    sun.position.set(sector.sun.x, 60, sector.sun.z);
+    scene.add(sun);
+    const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: nebulaTexture(rand, 45, 30), color: 0xffb347, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    sunGlow.scale.set(560, 560, 1);
+    sunGlow.position.copy(sun.position);
+    scene.add(sunGlow);
+    sunGlows.push(sunGlow);
+    // Hot core flare on top of the glow, for a sun that reads as a star.
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: nebulaTexture(rand, 50, 35), color: 0xfff3c4, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9,
+    }));
+    core.scale.set(260, 260, 1);
+    core.position.copy(sun.position);
+    scene.add(core);
+    // Flare warning ring around this sector's sun.
+    const flareRing = new THREE.Mesh(
+      new THREE.RingGeometry(150, 165, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xff5a3c, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      })
+    );
+    flareRing.rotation.x = Math.PI / 2;
+    flareRing.position.set(sector.sun.x, 30, sector.sun.z);
+    scene.add(flareRing);
+    flareRings.push(flareRing);
+  }
+  scene.add(new THREE.AmbientLight(0x445577, 1.6));
+  const rim = new THREE.DirectionalLight(0x88aaff, 0.9);
   rim.position.set(400, 300, 500);
   scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffd9a0, 0.25);
+  fill.position.set(-500, -200, -600);
+  scene.add(fill);
 
-  // ---- the sun itself ----
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(90, 32, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffc861 })
-  );
-  sun.position.set(-900, 60, -700);
-  scene.add(sun);
-  const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: nebulaTexture(rand, 45, 30), color: 0xffb347, transparent: true,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
-  sunGlow.scale.set(560, 560, 1);
-  sunGlow.position.copy(sun.position);
-  scene.add(sunGlow);
-
-  // ---- starfield: three shells of points ----
+  // ---- starfield: a dense shell, a bright layer, and a milky-way band ----
   const starGeo = new THREE.BufferGeometry();
-  const starCount = 2600;
+  const starCount = 6500;
   const pos = new Float32Array(starCount * 3);
   const col = new Float32Array(starCount * 3);
   const palette = [new THREE.Color(0xffffff), new THREE.Color(0xbfd4ff), new THREE.Color(0xffe6b0)];
   for (let i = 0; i < starCount; i++) {
-    const r = range(rand, 1800, 3200);
+    const r = range(rand, 1800, 4200);
     const t = rand() * Math.PI * 2;
     const p = Math.acos(range(rand, -1, 1));
     pos[i * 3] = r * Math.sin(p) * Math.cos(t);
@@ -112,6 +207,37 @@ export function buildWorld(sector) {
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({
     size: 2.4, vertexColors: true, sizeAttenuation: false,
   })));
+  // Bright hero stars, few and large, so the sky has points of light.
+  const brightGeo = new THREE.BufferGeometry();
+  const brightCount = 420;
+  const bpos = new Float32Array(brightCount * 3);
+  const bcol = new Float32Array(brightCount * 3);
+  for (let i = 0; i < brightCount; i++) {
+    const r = range(rand, 2000, 4200);
+    const t = rand() * Math.PI * 2;
+    const p = Math.acos(range(rand, -1, 1));
+    bpos[i * 3] = r * Math.sin(p) * Math.cos(t);
+    bpos[i * 3 + 1] = Math.abs(r * Math.cos(p)) * 0.6 - 120;
+    bpos[i * 3 + 2] = r * Math.sin(p) * Math.sin(t);
+    const c = palette[Math.floor(rand() * palette.length)];
+    bcol[i * 3] = c.r; bcol[i * 3 + 1] = c.g; bcol[i * 3 + 2] = c.b;
+  }
+  brightGeo.setAttribute("position", new THREE.BufferAttribute(bpos, 3));
+  brightGeo.setAttribute("color", new THREE.BufferAttribute(bcol, 3));
+  scene.add(new THREE.Points(brightGeo, new THREE.PointsMaterial({
+    size: 4.2, vertexColors: true, sizeAttenuation: false,
+  })));
+  // Milky-way band: a long soft ribbon of light across the sky.
+  for (let i = 0; i < 9; i++) {
+    const band = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: nebulaTexture(rand, 225, 260), color: 0x8fa8d8, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.28,
+    }));
+    const a = (i / 9) * Math.PI * 2;
+    band.position.set(Math.cos(a) * 3600, range(rand, 300, 900), Math.sin(a) * 3600);
+    band.scale.set(1500, 420, 1);
+    scene.add(band);
+  }
 
   // ---- nebula clouds, far out so they read as sky ----
   const nebulae = [];
@@ -129,82 +255,121 @@ export function buildWorld(sector) {
     nebulae.push(spr);
   }
 
-  // ---- faint sector grid on the flight plane ----
-  const grid = new THREE.GridHelper(3200, 32, 0x1c2f55, 0x12203c);
-  grid.position.y = -46;
-  grid.material.transparent = true;
-  grid.material.opacity = 0.5;
-  scene.add(grid);
+  // ---- sector grids on the flight plane, bright enough to read as a map ----
+  for (const sector of sectors) {
+    const grid = new THREE.GridHelper(3200, 32, 0x2a4a7a, 0x1a2c50);
+    grid.position.set(sector.cx, -46, sector.cz);
+    grid.material.transparent = true;
+    grid.material.opacity = 0.85;
+    scene.add(grid);
+    const edge = new THREE.Mesh(
+      new THREE.RingGeometry(1480, 1500, 96),
+      new THREE.MeshBasicMaterial({ color: 0x3f6fb5, transparent: true, opacity: 0.5, side: THREE.DoubleSide })
+    );
+    edge.rotation.x = Math.PI / 2;
+    edge.position.set(sector.cx, -44, sector.cz);
+    scene.add(edge);
+  }
 
-  // ---- planets, moons, relay, derelict, beacon ----
+  // ---- planets, moons, relays, derelicts, beacons, gates, the Vault ----
   const siteMeshes = new Map();
   const orbiters = [];
-  for (const site of sector.sites) {
-    const group = new THREE.Group();
-    group.position.set(site.x, site.y, site.z);
+  const clouds = [];
+  const labelSprites = [];
+  for (const sector of sectors) {
+    for (const site of sector.sites) {
+      const group = new THREE.Group();
+      group.position.set(site.x, site.y, site.z);
 
-    if (site.kind === "relay") {
-      group.add(buildRelayStation(rand));
-    } else if (site.kind === "derelict") {
-      group.add(buildDerelict(rand));
-    } else if (site.kind === "beacon") {
-      group.add(buildBeacon(rand));
-    } else {
-      const tex = planetTexture(site.color, site.accent, rand, site.kind === "gas" ? 16 : 7);
-      const planet = new THREE.Mesh(
-        new THREE.SphereGeometry(site.size, 40, 28),
-        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05 })
-      );
-      group.add(planet);
-      // Atmosphere rim for gas giants and ice worlds.
-      if (site.kind === "gas" || site.kind === "ice") {
+      if (site.kind === "relay") {
+        group.add(buildRelayStation(rand));
+      } else if (site.kind === "derelict") {
+        group.add(buildDerelict(rand));
+      } else if (site.kind === "beacon") {
+        group.add(buildBeacon(rand));
+      } else if (site.kind === "gate") {
+        group.add(buildWarpGate(rand));
+      } else if (site.kind === "vault") {
+        group.add(buildVault(rand));
+      } else {
+        const skin = planetSkin(site.color, site.accent, rand, site.kind === "gas" ? 16 : 7, site.kind);
+        const planet = new THREE.Mesh(
+          new THREE.SphereGeometry(site.size, 48, 32),
+          new THREE.MeshStandardMaterial({ map: skin.map, bumpMap: skin.bump, bumpScale: 0.9, roughness: 0.85, metalness: 0.05 })
+        );
+        group.add(planet);
+        // Drifting cloud shell over the worlds that have weather.
+        if (site.kind === "gas" || site.kind === "swamp" || site.kind === "ice") {
+          const shell = new THREE.Mesh(
+            new THREE.SphereGeometry(site.size * 1.04, 32, 24),
+            new THREE.MeshStandardMaterial({
+              map: cloudTexture(rand), transparent: true, opacity: 0.55, depthWrite: false,
+            })
+          );
+          group.add(shell);
+          clouds.push({ mesh: shell, speed: 0.02 + rand() * 0.02 });
+        }
+        // Atmosphere glow: strong on gas giants and ice worlds, a faint
+        // rim on every other world so the night side keeps its shape.
+        const haloOp = (site.kind === "gas" || site.kind === "ice") ? 0.22 : 0.08;
         const halo = new THREE.Mesh(
-          new THREE.SphereGeometry(site.size * 1.12, 32, 24),
+          new THREE.SphereGeometry(site.size * 1.14, 32, 24),
           new THREE.MeshBasicMaterial({
-            color: site.accent, transparent: true, opacity: 0.14,
+            color: site.accent, transparent: true, opacity: haloOp,
             blending: THREE.AdditiveBlending, side: THREE.BackSide,
           })
         );
         group.add(halo);
+        // Rings for the gas giant: a bright inner ring and a faint outer one.
+        if (site.kind === "gas") {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(site.size * 1.35, site.size * 2.1, 64),
+            new THREE.MeshBasicMaterial({
+              color: 0xc9b8ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide,
+            })
+          );
+          ring.rotation.x = Math.PI / 2.6;
+          group.add(ring);
+          const ring2 = new THREE.Mesh(
+            new THREE.RingGeometry(site.size * 2.2, site.size * 2.5, 64),
+            new THREE.MeshBasicMaterial({
+              color: 0x8f7fd0, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+            })
+          );
+          ring2.rotation.x = Math.PI / 2.6;
+          group.add(ring2);
+        }
+        // Moons.
+        for (let m = 0; m < site.moons; m++) {
+          const moon = new THREE.Mesh(
+            new THREE.SphereGeometry(site.size * 0.22, 16, 12),
+            new THREE.MeshStandardMaterial({ color: 0xbfc8d8, roughness: 1 })
+          );
+          group.add(moon);
+          orbiters.push({ mesh: moon, parent: group, radius: site.size * 1.9 + m * 22,
+            speed: 0.25 + m * 0.12, phase: rand() * Math.PI * 2, y: range(rand, -8, 14) });
+        }
       }
-      // Ring for the gas giant.
-      if (site.kind === "gas") {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(site.size * 1.35, site.size * 2.05, 64),
-          new THREE.MeshBasicMaterial({
-            color: 0xc9b8ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide,
-          })
-        );
-        ring.rotation.x = Math.PI / 2.6;
-        group.add(ring);
-      }
-      // Moons.
-      for (let m = 0; m < site.moons; m++) {
-        const moon = new THREE.Mesh(
-          new THREE.SphereGeometry(site.size * 0.22, 16, 12),
-          new THREE.MeshStandardMaterial({ color: 0xbfc8d8, roughness: 1 })
-        );
-        group.add(moon);
-        orbiters.push({ mesh: moon, parent: group, radius: site.size * 1.9 + m * 22,
-          speed: 0.25 + m * 0.12, phase: rand() * Math.PI * 2, y: range(rand, -8, 14) });
-      }
+
+      // Small label sprite above every site; it fades with distance so
+      // the frame is never eaten by text.
+      const label = makeLabelSprite(site.name);
+      label.position.y = site.size + 30;
+      group.add(label);
+      labelSprites.push({ sprite: label, site });
+
+      scene.add(group);
+      siteMeshes.set(site.id, group);
     }
-
-    // Label sprite above every site.
-    const label = makeLabelSprite(site.name);
-    label.position.y = site.size + 34;
-    group.add(label);
-
-    scene.add(group);
-    siteMeshes.set(site.id, group);
   }
 
-  // ---- asteroid belt ----
+  // ---- asteroid belts, one ring per sector ----
+  const allRocks = sectors.flatMap((s) => s.belt);
   const rockGeo = new THREE.IcosahedronGeometry(1, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1, flatShading: true });
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, sector.belt.length);
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, allRocks.length);
   const dummy = new THREE.Object3D();
-  sector.belt.forEach((rock, i) => {
+  allRocks.forEach((rock, i) => {
     dummy.position.set(rock.x, rock.y, rock.z);
     dummy.scale.setScalar(rock.size);
     dummy.rotation.set(rock.phase, rock.phase * 1.7, 0);
@@ -222,23 +387,12 @@ export function buildWorld(sector) {
   storm.position.set(500, 10, 500);
   scene.add(storm);
 
-  // ---- flare warning ring around the sun ----
-  const flareRing = new THREE.Mesh(
-    new THREE.RingGeometry(150, 165, 64),
-    new THREE.MeshBasicMaterial({
-      color: 0xff5a3c, transparent: true, opacity: 0, side: THREE.DoubleSide,
-    })
-  );
-  flareRing.rotation.x = Math.PI / 2;
-  flareRing.position.set(-900, 30, -700);
-  scene.add(flareRing);
-
   // ---- ship headlamp: keeps the Kestrel readable from any angle ----
   const shipLight = new THREE.PointLight(0xbfd4ff, 8000, 350, 1.8);
   shipLight.position.set(0, 50, 0);
   scene.add(shipLight);
 
-  return { scene, camera, renderer, siteMeshes, orbiters, rocks, storm, flareRing, sunLight, sunGlow, shipLight };
+  return { scene, camera, renderer, siteMeshes, orbiters, clouds, labelSprites, rocks, storm, flareRings, sunLights, sunGlows, shipLight };
 }
 
 function makeLabelSprite(text) {
@@ -254,7 +408,7 @@ function makeLabelSprite(text) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  spr.scale.set(150, 18.75, 1);
+  spr.scale.set(64, 8, 1);
   return spr;
 }
 
@@ -291,7 +445,7 @@ function buildRelayStation(rand) {
 
 function buildDerelict(rand) {
   const g = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x5a6478, roughness: 0.8, metalness: 0.5 });
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x7d8aa5, roughness: 0.7, metalness: 0.55 });
   const spine = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 60, 10), hullMat);
   spine.rotation.z = Math.PI / 2.4;
   g.add(spine);
@@ -299,13 +453,31 @@ function buildDerelict(rand) {
   pod.position.set(24, 8, 0);
   g.add(pod);
   const fin = new THREE.Mesh(new THREE.BoxGeometry(2, 22, 12),
-    new THREE.MeshStandardMaterial({ color: 0x39415a, roughness: 0.9, metalness: 0.4 }));
+    new THREE.MeshStandardMaterial({ color: 0x4a5878, roughness: 0.85, metalness: 0.45 }));
   fin.position.set(-20, -4, 0);
   g.add(fin);
-  const light = new THREE.Mesh(new THREE.SphereGeometry(2.4, 8, 8),
+  // Lit windows: a dead ship that still shows a few warm lights.
+  const windowMat = new THREE.MeshBasicMaterial({ color: 0xffc861 });
+  for (let i = 0; i < 5; i++) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), windowMat);
+    win.position.set(-14 + i * 9, 6.5, 4);
+    g.add(win);
+  }
+  const light = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0xff6e6e }));
   light.position.set(10, 12, 6);
   g.add(light);
+  const light2 = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff6e6e }));
+  light2.position.set(-26, 4, -4);
+  g.add(light2);
+  // Faint cold glow so the hull reads against the black.
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: nebulaTexture(rand, 210, 230), color: 0x8fa8d8, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.35,
+  }));
+  glow.scale.set(150, 110, 1);
+  g.add(glow);
   return g;
 }
 
@@ -328,6 +500,70 @@ function buildBeacon(rand) {
     blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8,
   }));
   glow.scale.set(180, 180, 1);
+  g.add(glow);
+  return g;
+}
+
+function buildWarpGate(rand) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(40, 4.5, 12, 48),
+    new THREE.MeshStandardMaterial({
+      color: 0x35e0d0, roughness: 0.3, metalness: 0.8,
+      emissive: 0x0a5550, emissiveIntensity: 0.9,
+    })
+  );
+  g.add(ring);
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(38, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x35e0d0, transparent: true, opacity: 0.16,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+    })
+  );
+  g.add(disc);
+  for (let i = 0; i < 6; i++) {
+    const pylon = new THREE.Mesh(
+      new THREE.BoxGeometry(4, 4, 14),
+      new THREE.MeshStandardMaterial({ color: 0x2a3f5a, roughness: 0.5, metalness: 0.7 })
+    );
+    const a = (i / 6) * Math.PI * 2;
+    pylon.position.set(Math.cos(a) * 46, Math.sin(a) * 46, 0);
+    pylon.rotation.z = a;
+    g.add(pylon);
+  }
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(3, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0x9ff5ff })
+  );
+  core.position.set(0, 44, 0);
+  g.add(core);
+  return g;
+}
+
+function buildVault(rand) {
+  const g = new THREE.Group();
+  const door = new THREE.Mesh(
+    new THREE.OctahedronGeometry(26, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xffd24a, emissive: 0x664400, emissiveIntensity: 0.7,
+      roughness: 0.25, metalness: 0.9,
+    })
+  );
+  g.add(door);
+  for (const r of [38, 48]) {
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(r, 2.2, 8, 48),
+      new THREE.MeshStandardMaterial({ color: 0x8a6a20, roughness: 0.4, metalness: 0.85, emissive: 0x332200 })
+    );
+    band.rotation.x = Math.PI / 2.4;
+    g.add(band);
+  }
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: nebulaTexture(rand, 48, 40), color: 0xffd24a, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.7,
+  }));
+  glow.scale.set(220, 220, 1);
   g.add(glow);
   return g;
 }

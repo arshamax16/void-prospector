@@ -38,13 +38,48 @@ export function buildShipMesh() {
   canopy.position.set(0, 1.1, 1.5);
   ship.add(canopy);
 
+  // Dorsal sensor mast and dish: the ship reads as a surveyor, not a toy.
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 4.5, 8), hullMat);
+  mast.position.set(0, 3, -2);
+  ship.add(mast);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(1.9, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), accentMat);
+  dish.rotation.x = -Math.PI / 2.6;
+  dish.position.set(0, 5.2, -2);
+  ship.add(dish);
+
+  // Cargo pods slung under the wings, with amber stripes.
+  for (const side of [-1, 1]) {
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 5, 10), hullMat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(side * 5.6, -1.4, -3.5);
+    ship.add(pod);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 5.2), accentMat);
+    stripe.position.set(side * 5.6, -0.1, -3.5);
+    ship.add(stripe);
+  }
+
+  // Twin engine flames: cones that stretch and flicker with thrust.
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffa63d, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const flames = [];
+  for (const side of [-1, 1]) {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(1.5, 7, 10), flameMat);
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.set(side * 3.4, 0, -11.5);
+    ship.add(flame);
+    flames.push(flame);
+  }
+  ship.userData.flames = flames;
+
   // Engine glow: a sprite that flares with thrust.
   const glowTex = makeGlowTexture();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTex, color: 0x66aaff, transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.0,
   }));
-  glow.scale.set(7, 7, 1);
+  glow.scale.set(10, 10, 1);
   glow.position.set(0, 0, -9.5);
   ship.add(glow);
   ship.userData.engineGlow = glow;
@@ -60,6 +95,9 @@ export function buildShipMesh() {
   }
 
   ship.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  // A hero ship reads on screen: bigger than the v1 toy, with the detail
+  // to match a close camera.
+  ship.scale.setScalar(1.6);
   return ship;
 }
 
@@ -91,8 +129,9 @@ export class Ship {
   get speed() { return this.vel.length(); }
 
   // dt in seconds. input: {thrust, turn, brake}. Returns fuel burned.
-  update(dt, input, upgrades) {
-    const turnRate = 2.6 * (upgrades.engineLevel >= 2 ? 1.15 : 1);
+  // center is the current sector's centre: the ship stays inside it.
+  update(dt, input, upgrades, center) {
+    const turnRate = 2.6 * (upgrades.engine >= 2 ? 1.15 : 1);
     if (input.turn !== 0) {
       this.heading += input.turn * turnRate * dt;
       this.autopilot = null;
@@ -121,11 +160,15 @@ export class Ship {
     }
 
     this.pos.addScaledVector(this.vel, dt);
-    // Keep the ship inside the sector.
-    const r = Math.hypot(this.pos.x, this.pos.z);
+    // Keep the ship inside its current sector (sectors are far apart).
+    // A sector's centre is cx/cz (a plain {x, z} point works too).
+    const cx = center ? (center.cx != null ? center.cx : (center.x || 0)) : 0;
+    const cz = center ? (center.cz != null ? center.cz : (center.z || 0)) : 0;
+    const r = Math.hypot(this.pos.x - cx, this.pos.z - cz);
     if (r > 1480) {
       const s = 1480 / r;
-      this.pos.x *= s; this.pos.z *= s;
+      this.pos.x = cx + (this.pos.x - cx) * s;
+      this.pos.z = cz + (this.pos.z - cz) * s;
       this.vel.multiplyScalar(-0.25);
       this.autopilot = null;
     }
@@ -134,9 +177,16 @@ export class Ship {
     this.mesh.position.set(this.pos.x, Math.sin(performance.now() / 900) * 1.6, this.pos.z);
     this.mesh.rotation.y = this.heading;
     this.mesh.rotation.z = -input.turn * 0.28;
-    this.mesh.userData.engineGlow.material.opacity = this.thrusting ? 0.85 : 0.12;
-    const glowScale = this.thrusting ? 11 : 6;
+    this.mesh.userData.engineGlow.material.opacity = this.thrusting ? 0.9 : 0.15;
+    const glowScale = this.thrusting ? 16 : 8;
     this.mesh.userData.engineGlow.scale.set(glowScale, glowScale, 1);
+    // Twin flames stretch with thrust and flicker; they die to embers at rest.
+    const flames = this.mesh.userData.flames || [];
+    const flick = this.thrusting ? 1 + Math.sin(performance.now() / 45) * 0.18 : 0.35;
+    for (const f of flames) {
+      f.scale.set(flick, this.thrusting ? 1.35 : 0.4, flick);
+      f.material.opacity = this.thrusting ? 0.9 : 0.25;
+    }
     return fuelBurn;
   }
 
@@ -205,12 +255,12 @@ export class Ship {
     return burn;
   }
 
-  setCourse(site) {
+  setCourse(site, sun) {
     this.autopilot = site.id;
     this.autopilotTarget = site;
     this.autopilotWaypoint = null;
-    // Route around the sun when the straight line passes near it.
-    const SUN = { x: -900, z: -700 };
+    // Route around the sector sun when the straight line passes near it.
+    const SUN = sun || { x: -900, z: -700 };
     const KEEPOUT = 520;
     const dx = site.x - this.pos.x;
     const dz = site.z - this.pos.z;
@@ -240,8 +290,8 @@ export class Ship {
 // Chase camera: above and behind the ship, looking ahead toward its heading
 // (or toward the autopilot target, so the destination is on screen).
 export function updateCamera(camera, ship, target, dt, time) {
-  const back = 95;
-  const up = 72;
+  const back = 112;
+  const up = 80;
   const hx = Math.sin(ship.heading);
   const hz = Math.cos(ship.heading);
   const wantPos = new THREE.Vector3(
@@ -256,4 +306,20 @@ export function updateCamera(camera, ship, target, dt, time) {
     look.lerp(new THREE.Vector3(target.x, target.y, target.z), 0.35);
   }
   camera.lookAt(look);
+}
+
+// Cinematic framing for the screenshot run: put the camera on a chosen
+// bearing around a site, with the ship between the lens and the world.
+export function frameCinematicShot(camera, ship, site, opts) {
+  const o = opts || {};
+  const bearing = o.bearing == null ? 0.8 : o.bearing;
+  const dist = o.dist == null ? site.size * 3.4 + 90 : o.dist;
+  const height = o.height == null ? site.size * 0.9 + 40 : o.height;
+  const cx = site.x + Math.sin(bearing) * dist;
+  const cz = site.z + Math.cos(bearing) * dist;
+  camera.position.set(cx, height, cz);
+  const mid = new THREE.Vector3(
+    (ship.pos.x + site.x) / 2, (site.y || 0) * 0.5, (ship.pos.z + site.z) / 2
+  );
+  camera.lookAt(mid);
 }

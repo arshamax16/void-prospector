@@ -70,6 +70,14 @@ export class SoundBank {
     [523, 659, 784, 1046].forEach((f, i) => this.blip(f, 0.5, "triangle", 0.12, i * 0.09));
   }
 
+  warp() {
+    [220, 330, 440, 660, 880].forEach((f, i) => this.blip(f, 0.35, "sine", 0.1, i * 0.07));
+  }
+
+  mission() {
+    [784, 988, 1175].forEach((f, i) => this.blip(f, 0.3, "triangle", 0.11, i * 0.08));
+  }
+
   coin() {
     this.blip(1244, 0.16, "square", 0.06);
     this.blip(1661, 0.24, "square", 0.05, 0.08);
